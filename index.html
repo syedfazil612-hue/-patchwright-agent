@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Patchwright — Code Reviewer & Bug-Fixing Agent</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg: #0a0f0e;
+    --bg-deep: #060908;
+    --panel: #101715;
+    --panel-2: #16201d;
+    --line: #223129;
+    --text: #e8f2ec;
+    --text-dim: #8fa89c;
+    --text-faint: #5c7369;
+    --teal: #4ddab0;
+    --teal-soft: rgba(77,218,176,0.14);
+    --coral: #ef7d68;
+    --coral-soft: rgba(239,125,104,0.14);
+    --amber: #e8b563;
+    --font-display: 'Space Grotesk', sans-serif;
+    --font-body: 'Inter', sans-serif;
+    --font-mono: 'JetBrains Mono', monospace;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;height:100%;}
+  body{
+    background: radial-gradient(ellipse at 80% 0%, #0e1a16 0%, var(--bg-deep) 55%);
+    color: var(--text);
+    font-family: var(--font-body);
+    min-height:100vh;
+    display:flex;
+    flex-direction:column;
+  }
+  ::selection{ background: var(--teal-soft); }
+  ::-webkit-scrollbar{ width:8px; height:8px; }
+  ::-webkit-scrollbar-thumb{ background:var(--line); border-radius:8px; }
+  ::-webkit-scrollbar-track{ background:transparent; }
+
+  header{
+    padding: 20px 28px 16px;
+    display:flex;
+    align-items:baseline;
+    justify-content:space-between;
+    border-bottom:1px solid var(--line);
+    flex-wrap:wrap;
+    gap:10px;
+  }
+  .brand{ display:flex; align-items:baseline; gap:12px; }
+  .brand-mark{ font-family: var(--font-display); font-weight:700; font-size:21px; letter-spacing:-0.2px; }
+  .brand-mark span{ color: var(--teal); }
+  .brand-tag{ font-size:12px; color: var(--text-faint); font-family: var(--font-mono); }
+  .status-pill{
+    font-family: var(--font-mono); font-size:11.5px; color: var(--text-dim);
+    border:1px solid var(--line); padding:5px 10px; border-radius:100px;
+    display:flex; align-items:center; gap:7px;
+  }
+  .status-dot{ width:6px; height:6px; border-radius:50%; background: var(--teal); box-shadow:0 0 8px var(--teal); }
+  .status-dot.busy{ background: var(--amber); box-shadow:0 0 8px var(--amber); animation: blink 1s infinite; }
+  @keyframes blink{ 50%{opacity:.3;} }
+
+  .layout{
+    flex:1; display:grid;
+    grid-template-columns: 380px minmax(0,1fr);
+    gap:1px; background: var(--line); min-height:0;
+  }
+  @media (max-width: 940px){ .layout{ grid-template-columns:1fr; } }
+  .pane{ background: var(--bg); min-height:0; display:flex; flex-direction:column; }
+
+  /* ---------- Input pane ---------- */
+  .input-pane{ padding: 20px; overflow-y:auto; }
+  .pane-label{
+    font-family: var(--font-mono); font-size:10.5px; letter-spacing:1.2px; text-transform:uppercase;
+    color: var(--text-faint); margin: 0 0 10px;
+  }
+  .lang-row{ display:flex; gap:6px; margin-bottom:12px; flex-wrap:wrap; }
+  .lang-chip{
+    font-family: var(--font-mono); font-size:11.5px; padding:5px 10px; border-radius:6px;
+    border:1px solid var(--line); color: var(--text-dim); background:transparent; cursor:pointer;
+  }
+  .lang-chip.active{ background: var(--teal-soft); border-color: var(--teal); color: var(--teal); }
+  #codeInput{
+    width:100%; min-height: 320px; resize: vertical;
+    background: var(--panel); border:1px solid var(--line); border-radius:10px;
+    color: var(--text); font-family: var(--font-mono); font-size:12.8px; line-height:1.6;
+    padding: 14px; outline:none; tab-size:2;
+  }
+  #codeInput:focus{ border-color: var(--teal); }
+  .sample-row{ margin-top:10px; display:flex; gap:8px; }
+  .ghost-btn{
+    font-family: var(--font-mono); font-size:11.5px; color: var(--text-faint);
+    background:transparent; border:1px solid var(--line); padding:6px 10px; border-radius:7px; cursor:pointer;
+  }
+  .ghost-btn:hover{ color: var(--text-dim); border-color: var(--text-faint); }
+  .review-btn{
+    margin-top:16px; width:100%;
+    background: var(--teal); color:#06120d; border:none; padding:13px; border-radius:10px;
+    font-family: var(--font-display); font-weight:600; font-size:14px; cursor:pointer;
+    transition: filter .15s ease, transform .1s ease;
+  }
+  .review-btn:hover{ filter:brightness(1.08); }
+  .review-btn:active{ transform: scale(0.98); }
+  .review-btn:disabled{ opacity:.4; cursor:not-allowed; }
+  .history-note{ margin-top:22px; font-size:11.5px; color: var(--text-faint); line-height:1.6; }
+  .history-note b{ color: var(--text-dim); }
+
+  /* ---------- Workspace pane ---------- */
+  .workspace-pane{ display:flex; flex-direction:column; min-height:0; }
+  .tabs{ display:flex; gap:2px; padding: 14px 20px 0; border-bottom:1px solid var(--line); }
+  .tab{
+    font-family: var(--font-mono); font-size:12px; color: var(--text-faint);
+    padding: 9px 14px; border-radius:8px 8px 0 0; cursor:pointer; background:transparent; border:none;
+  }
+  .tab.active{ color: var(--teal); background: var(--panel); }
+  .tab-panels{ flex:1; overflow-y:auto; padding: 20px 24px 26px; }
+  .tab-panel{ display:none; }
+  .tab-panel.active{ display:block; }
+
+  /* trace console */
+  .trace-line{
+    font-family: var(--font-mono); font-size:12.8px; line-height:1.9;
+    display:flex; gap:10px; align-items:flex-start; margin-bottom:2px;
+  }
+  .trace-tag{
+    flex-shrink:0; width:76px; text-align:right; font-weight:600; letter-spacing:0.5px;
+  }
+  .trace-tag.reason{ color: var(--amber); }
+  .trace-tag.act{ color: var(--teal); }
+  .trace-tag.observe{ color: var(--coral); }
+  .trace-text{ color: var(--text-dim); }
+  .trace-empty{ color: var(--text-faint); font-size:13px; font-family: var(--font-body); }
+  .cursor-blink{ display:inline-block; width:7px; height:14px; background:var(--teal); margin-left:2px; animation: blink 0.9s infinite; vertical-align:middle; }
+
+  .issue-card{
+    border:1px solid var(--line); background: var(--panel); border-radius:10px;
+    padding: 12px 14px; margin-bottom:10px;
+  }
+  .issue-head{ display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:5px; }
+  .issue-title{ font-family: var(--font-display); font-weight:600; font-size:13.5px; }
+  .sev{ font-family: var(--font-mono); font-size:10px; padding:2px 8px; border-radius:100px; text-transform:uppercase; letter-spacing:0.5px; }
+  .sev-high{ background: var(--coral-soft); color: var(--coral); }
+  .sev-medium{ background: rgba(232,181,99,0.16); color: var(--amber); }
+  .sev-low{ background: var(--teal-soft); color: var(--teal); }
+  .issue-detail{ font-size:12.8px; color: var(--text-dim); line-height:1.6; }
+  .verify-badge{ display:inline-flex; align-items:center; gap:5px; font-family: var(--font-mono); font-size:11px; margin-top:8px; }
+  .verify-badge.pass{ color: var(--teal); }
+  .verify-badge.fail{ color: var(--coral); }
+
+  /* diff view */
+  .diff-block{
+    font-family: var(--font-mono); font-size:12.6px; line-height:1.75;
+    background: var(--panel); border:1px solid var(--line); border-radius:10px;
+    padding: 14px 0; overflow-x:auto;
+  }
+  .diff-row{ display:flex; padding: 0 16px; white-space:pre; }
+  .diff-row.add{ background: var(--teal-soft); }
+  .diff-row.remove{ background: var(--coral-soft); }
+  .diff-gutter{ width:18px; flex-shrink:0; color: var(--text-faint); user-select:none; }
+  .diff-row.add .diff-gutter{ color: var(--teal); }
+  .diff-row.remove .diff-gutter{ color: var(--coral); }
+  .diff-code{ color: var(--text); }
+
+  .changes-list{ margin-top:16px; }
+  .changes-list li{ font-size:13px; color: var(--text-dim); line-height:1.8; }
+
+  .empty-panel{ color: var(--text-faint); font-size:13px; text-align:center; padding: 60px 20px; }
+  .overall-banner{
+    display:flex; align-items:center; gap:10px; padding: 10px 14px; border-radius:10px;
+    font-family: var(--font-mono); font-size:12.5px; margin-bottom:16px;
+  }
+  .overall-banner.pass{ background: var(--teal-soft); color: var(--teal); }
+  .overall-banner.revise{ background: var(--coral-soft); color: var(--coral); }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <div class="brand-mark">patch<span>wright</span></div>
+    <div class="brand-tag">an agent that reasons, fixes, and checks its own work</div>
+  </div>
+  <div class="status-pill"><span class="status-dot" id="statusDot"></span><span id="statusText">idle</span></div>
+</header>
+
+<div class="layout">
+  <aside class="pane input-pane">
+    <div class="pane-label">Code under review</div>
+    <div class="lang-row" id="langRow">
+      <button class="lang-chip active" data-lang="JavaScript">JavaScript</button>
+      <button class="lang-chip" data-lang="Python">Python</button>
+      <button class="lang-chip" data-lang="Other">Other</button>
+    </div>
+    <textarea id="codeInput" spellcheck="false"></textarea>
+    <div class="sample-row">
+      <button class="ghost-btn" id="loadSample">load sample bug</button>
+      <button class="ghost-btn" id="clearCode">clear</button>
+    </div>
+    <button class="review-btn" id="reviewBtn">Run agent review</button>
+    <div class="history-note">
+      <b>How this works:</b> the agent runs three real steps — REASON (find issues), ACT (fix them), OBSERVE (verify its own fix actually resolves each issue) — instead of generating a fix in one shot.
+    </div>
+  </aside>
+
+  <section class="pane workspace-pane">
+    <div class="tabs">
+      <button class="tab active" data-tab="trace">Agent Trace</button>
+      <button class="tab" data-tab="issues">Issues</button>
+      <button class="tab" data-tab="diff">Fix &amp; Diff</button>
+    </div>
+    <div class="tab-panels">
+      <div class="tab-panel active" id="panel-trace">
+        <div id="traceLog"><div class="trace-empty">Paste code on the left and run the agent — its reasoning will appear here step by step.</div></div>
+      </div>
+      <div class="tab-panel" id="panel-issues">
+        <div class="empty-panel" id="issuesEmpty">No review run yet.</div>
+        <div id="issuesList"></div>
+      </div>
+      <div class="tab-panel" id="panel-diff">
+        <div class="empty-panel" id="diffEmpty">No fix generated yet.</div>
+        <div id="diffContent"></div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+/* ============ sample buggy code ============ */
+const SAMPLE = `function getAverage(scores) {
+  let total = 0;
+  for (let i = 0; i <= scores.length; i++) {
+    total += scores[i];
+  }
+  return total / scores.length;
+}
+
+function findMax(list) {
+  let max = 0;
+  for (const n of list) {
+    if (n > max) max = n;
+  }
+  return max;
+}
+
+function removeDuplicates(arr) {
+  return arr.filter((item, index) => arr.indexOf(item) === index);
+}`;
+
+document.getElementById('loadSample').onclick = () => { document.getElementById('codeInput').value = SAMPLE; };
+document.getElementById('clearCode').onclick = () => { document.getElementById('codeInput').value = ''; };
+document.getElementById('codeInput').value = SAMPLE;
+
+let selectedLang = 'JavaScript';
+document.getElementById('langRow').addEventListener('click', (e) => {
+  if (!e.target.classList.contains('lang-chip')) return;
+  document.querySelectorAll('.lang-chip').forEach(c => c.classList.remove('active'));
+  e.target.classList.add('active');
+  selectedLang = e.target.dataset.lang;
+});
+
+/* ============ tabs ============ */
+document.querySelectorAll('.tab').forEach(tab => {
+  tab.onclick = () => {
+    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+    tab.classList.add('active');
+    document.getElementById('panel-' + tab.dataset.tab).classList.add('active');
+  };
+});
+function switchTab(name){
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === name));
+  document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.id === 'panel-' + name));
+}
+
+/* ============ status + trace helpers ============ */
+const statusDot = document.getElementById('statusDot');
+const statusText = document.getElementById('statusText');
+function setStatus(busy, label){
+  statusDot.classList.toggle('busy', busy);
+  statusText.textContent = label;
+}
+
+const traceLog = document.getElementById('traceLog');
+function resetTrace(){ traceLog.innerHTML = ''; }
+function pushTrace(tag, text){
+  const cursor = traceLog.querySelector('.cursor-blink');
+  if (cursor) cursor.remove();
+  const row = document.createElement('div');
+  row.className = 'trace-line';
+  row.innerHTML = `<span class="trace-tag ${tag.toLowerCase()}">${tag}</span><span class="trace-text"></span>`;
+  traceLog.appendChild(row);
+  const span = row.querySelector('.trace-text');
+  return typeText(span, text);
+}
+function typeText(el, text){
+  return new Promise(resolve => {
+    let i = 0;
+    const speed = Math.max(4, Math.min(14, 900 / text.length));
+    const cursor = document.createElement('span');
+    cursor.className = 'cursor-blink';
+    el.after(cursor);
+    function step(){
+      el.textContent = text.slice(0, i);
+      i++;
+      traceLog.parentElement.scrollTop = traceLog.parentElement.scrollHeight;
+      if (i <= text.length) setTimeout(step, speed);
+      else { cursor.remove(); resolve(); }
+    }
+    step();
+  });
+}
+function sleep(ms){ return new Promise(r => setTimeout(r, ms)); }
+
+/* ============ Claude API helper ============ */
+async function askClaude(system, userText){
+  const response = await fetch("/.netlify/functions/claude", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ system, userText })
+  });
+  const data = await response.json();
+  if (data.error) throw new Error(data.error);
+  const block = (data.content || []).find(b => b.type === 'text');
+  if (!block) throw new Error('No text response');
+  let raw = block.text.trim();
+  raw = raw.replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/```\s*$/i, '');
+  return JSON.parse(raw);
+}
+
+/* ============ line-based diff (LCS) ============ */
+function computeDiff(oldText, newText){
+  const a = oldText.split('\n'), b = newText.split('\n');
+  const n = a.length, m = b.length;
+  const dp = Array.from({length:n+1}, () => new Array(m+1).fill(0));
+  for (let i=n-1;i>=0;i--){
+    for (let j=m-1;j>=0;j--){
+      dp[i][j] = a[i] === b[j] ? dp[i+1][j+1]+1 : Math.max(dp[i+1][j], dp[i][j+1]);
+    }
+  }
+  const rows = [];
+  let i=0, j=0;
+  while (i<n && j<m){
+    if (a[i] === b[j]){ rows.push({type:'ctx', text:a[i]}); i++; j++; }
+    else if (dp[i+1][j] >= dp[i][j+1]){ rows.push({type:'remove', text:a[i]}); i++; }
+    else { rows.push({type:'add', text:b[j]}); j++; }
+  }
+  while (i<n){ rows.push({type:'remove', text:a[i]}); i++; }
+  while (j<m){ rows.push({type:'add', text:b[j]}); j++; }
+  return rows;
+}
+function escapeHtml(s){
+  return s.replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+}
+function renderDiff(rows){
+  return rows.map(r => {
+    const symbol = r.type === 'add' ? '+' : r.type === 'remove' ? '-' : ' ';
+    const cls = r.type === 'add' ? 'add' : r.type === 'remove' ? 'remove' : '';
+    return `<div class="diff-row ${cls}"><span class="diff-gutter">${symbol}</span><span class="diff-code">${escapeHtml(r.text) || ' '}</span></div>`;
+  }).join('');
+}
+
+/* ============ main agent loop ============ */
+const reviewBtn = document.getElementById('reviewBtn');
+reviewBtn.addEventListener('click', runAgent);
+
+async function runAgent(){
+  const code = document.getElementById('codeInput').value.trim();
+  if (!code){ return; }
+  reviewBtn.disabled = true;
+  resetTrace();
+  document.getElementById('issuesList').innerHTML = '';
+  document.getElementById('issuesEmpty').style.display = 'block';
+  document.getElementById('issuesEmpty').textContent = 'Reviewing…';
+  document.getElementById('diffContent').innerHTML = '';
+  document.getElementById('diffEmpty').style.display = 'block';
+  document.getElementById('diffEmpty').textContent = 'Waiting on the fix step…';
+  switchTab('trace');
+
+  try{
+    /* STEP 1 — REASON */
+    setStatus(true, 'reasoning');
+    await pushTrace('REASON', `Reading ${code.split('\n').length} lines of ${selectedLang} code, scanning for bugs and edge cases…`);
+    const analysis = await askClaude(
+      `You are a meticulous senior code reviewer performing ONLY the analysis step. Do not fix anything yet. Identify concrete bugs, edge cases, and correctness issues in the given ${selectedLang} code. Respond with STRICT JSON only, no markdown fences, no prose outside the JSON, in this exact shape: {"summary": "one sentence", "issues": [{"title": "short title", "severity": "high|medium|low", "detail": "1-2 sentence explanation"}]}`,
+      code
+    );
+    await pushTrace('REASON', analysis.summary || `Found ${analysis.issues.length} issue(s).`);
+    for (const issue of analysis.issues){
+      await pushTrace('OBSERVE', `[${issue.severity.toUpperCase()}] ${issue.title} — ${issue.detail}`);
+      await sleep(120);
+    }
+    renderIssues(analysis.issues, null);
+
+    /* STEP 2 — ACT (fix) */
+    setStatus(true, 'fixing');
+    await pushTrace('ACT', 'Drafting a fix that resolves every issue above while preserving the original behavior…');
+    const fixResult = await askClaude(
+      `You are the same code reviewer, now on the FIX step. You previously found these issues: ${JSON.stringify(analysis.issues)}. Rewrite the code to fix every issue while preserving its original intent, style, and structure as much as possible. Respond with STRICT JSON only: {"fixed_code": "full corrected code as a string with real newlines", "changes": ["short bullet describing one change", "..."]}`,
+      code
+    );
+    await pushTrace('ACT', `Rewrote the code — ${fixResult.changes.length} change(s) applied.`);
+
+    /* STEP 3 — OBSERVE (self-verify) */
+    setStatus(true, 'verifying');
+    await pushTrace('OBSERVE', "Double-checking the fix actually resolves each issue and didn't introduce new ones…");
+    const verification = await askClaude(
+      `You are the same reviewer, now on the VERIFY step — a self-check, not a rewrite. Original issues: ${JSON.stringify(analysis.issues)}. Original code: ${code}. Fixed code: ${fixResult.fixed_code}. For each original issue, judge honestly whether the fixed code actually resolves it. Also flag any NEW problem the fix might introduce. Respond with STRICT JSON only: {"verified": [{"title": "must match an original issue title", "resolved": true|false, "note": "short reason"}], "new_problems": ["..."], "overall": "pass|needs_revision"}`,
+      "verify"
+    );
+    await pushTrace('REASON', verification.overall === 'pass'
+      ? 'All identified issues verified as resolved. Finalizing.'
+      : 'Some issues may not be fully resolved — see verification notes.');
+
+    renderIssues(analysis.issues, verification.verified);
+    renderDiffPanel(code, fixResult.fixed_code, fixResult.changes, verification);
+    setStatus(false, 'done');
+
+  } catch(err){
+    console.error(err);
+    await pushTrace('OBSERVE', 'Hit an error running the agent — please try again.');
+    setStatus(false, 'error');
+  } finally {
+    reviewBtn.disabled = false;
+  }
+}
+
+function renderIssues(issues, verifiedList){
+  document.getElementById('issuesEmpty').style.display = 'none';
+  const list = document.getElementById('issuesList');
+  list.innerHTML = issues.map(issue => {
+    const v = verifiedList ? verifiedList.find(x => x.title === issue.title) : null;
+    const badge = v
+      ? `<div class="verify-badge ${v.resolved ? 'pass' : 'fail'}">${v.resolved ? '✓ verified resolved' : '✕ ' + escapeHtml(v.note)}</div>`
+      : '';
+    return `<div class="issue-card">
+      <div class="issue-head"><span class="issue-title">${escapeHtml(issue.title)}</span><span class="sev sev-${issue.severity}">${issue.severity}</span></div>
+      <div class="issue-detail">${escapeHtml(issue.detail)}</div>
+      ${badge}
+    </div>`;
+  }).join('');
+}
+
+function renderDiffPanel(original, fixed, changes, verification){
+  document.getElementById('diffEmpty').style.display = 'none';
+  const rows = computeDiff(original, fixed);
+  const banner = verification.overall === 'pass'
+    ? `<div class="overall-banner pass">✓ agent verified: all issues resolved</div>`
+    : `<div class="overall-banner revise">⚠ agent flagged: needs another pass — ${escapeHtml((verification.new_problems||[]).join('; ') || 'see notes')}</div>`;
+  document.getElementById('diffContent').innerHTML = `
+    ${banner}
+    <div class="diff-block">${renderDiff(rows)}</div>
+    <ul class="changes-list">${changes.map(c => `<li>${escapeHtml(c)}</li>`).join('')}</ul>
+  `;
+}
+</script>
+</body>
+</html>
